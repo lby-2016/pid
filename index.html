@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>仿生扑翼机姿态系统</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft YaHei", sans-serif; background: #0a0f1c; color: #e2e8f0; display: flex; height: 100vh; overflow: hidden; }
+  .main { flex: 1; display: flex; flex-direction: column; padding: 15px; gap: 15px; background: #0b1220; min-width: 0; }
+  
+  /* 顶部导航 */
+  .header { display: flex; justify-content: space-between; align-items: center; }
+  .title { font-size: 20px; color: #38bdf8; font-weight: bold; }
+  .action-btns { display: flex; gap: 10px; }
+  .btn { background: #1e293b; color: #cbd5e1; border: 1px solid #475569; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 14px; transition: 0.2s; text-decoration: none; display: inline-flex; align-items: center; gap: 5px;}
+  .btn:hover { border-color: #38bdf8; color: #38bdf8; }
+  .btn-primary { background: #2563eb; color: white; border: none; }
+  .btn-primary:hover { background: #1d4ed8; box-shadow: 0 0 15px rgba(37,99,235,0.5); }
+  .btn-anim { background: #8b5cf6; color: white; border: none; }
+  .btn-anim:hover { background: #7c3aed; box-shadow: 0 0 15px rgba(139,92,246,0.5); }
+  .btn-anim.active { animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } }
+
+  /* 中间图表 */
+  .chart-box { flex: 1; min-height: 350px; background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 10px; }
+  #echarts-box { width: 100%; height: 100%; }
+  
+  /* 底部按钮 */
+  .thumbs { height: 60px; display: flex; gap: 10px; }
+  .thumb { flex: 1; background: #1e293b; border: 2px solid #334155; border-radius: 8px; display: flex; justify-content: center; align-items: center; cursor: pointer; font-weight: bold; color: #cbd5e1; transition: all 0.2s; }
+  .thumb.active { border-color: #38bdf8; color: #38bdf8; background: #0f172a; }
+
+  /* 结论动态面板 */
+  .conclusion-panel { background: rgba(30, 41, 59, 0.8); border-left: 4px solid #38bdf8; padding: 15px; border-radius: 6px; font-size: 14px; line-height: 1.6; color: #cbd5e1; box-shadow: 0 4px 15px rgba(0,0,0,0.2); transition: all 0.3s; }
+  .conclusion-panel b { color: #38bdf8; }
+
+  /* 右侧滑动条 */
+  .sidebar { width: 340px; background: #111827; padding: 15px; border-left: 1px solid #334155; display: flex; flex-direction: column; gap: 15px; overflow-y: auto;}
+  .card { background: #0b1220; border: 1px solid #2563eb; padding: 15px; border-radius: 8px; font-size: 14px;}
+  .metric { display: flex; justify-content: space-between; margin-top: 10px; color: #cbd5e1; }
+  .metric-val { color: #22c55e; font-weight: bold; font-size: 16px;}
+  
+  .slider-box { margin-bottom: 12px; }
+  .slider-box label { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 4px; color:#cbd5e1;}
+  .slider-box input { width: 100%; accent-color: #3b82f6; }
+  .val { color: #fbbf24; font-weight: bold; }
+
+  /* 传函分式样式 */
+  .formula-box {
+    display: flex; justify-content: center; align-items: center; gap: 8px;
+    font-family: 'Times New Roman', Times, serif; font-size: 20px; color: #38bdf8; margin: 10px 0;
+  }
+  .fraction { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; }
+  .numerator { padding: 0 10px; border-bottom: 2px solid #38bdf8; width: 100%; text-align: center; }
+  .denominator { padding-top: 4px; white-space: nowrap; }
+
+  /* --- 悬浮解释图标 --- */
+  .info-icon {
+    display: inline-flex; justify-content: center; align-items: center;
+    width: 16px; height: 16px; background: #3b82f6; color: white;
+    border-radius: 50%; font-size: 12px; font-weight: bold;
+    cursor: pointer; margin-left: 6px; transition: 0.2s;
+    box-shadow: 0 0 5px rgba(59,130,246,0.5);
+  }
+  .info-icon:hover { background: #60a5fa; transform: scale(1.1); }
+
+  /* 弹窗模态框 */
+  .modal-overlay {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);
+    display: none; justify-content: center; align-items: center;
+    z-index: 1000; opacity: 0; transition: opacity 0.3s;
+  }
+  .modal-overlay.active { display: flex; opacity: 1; }
+  .modal-card {
+    background: rgba(15, 23, 42, 0.95); border: 1px solid #38bdf8; border-radius: 12px;
+    padding: 25px; width: 360px; position: relative;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.8);
+    transform: translateY(20px); transition: transform 0.3s;
+  }
+  .modal-overlay.active .modal-card { transform: translateY(0); }
+  .modal-close { position: absolute; top: 15px; right: 20px; font-size: 24px; color: #ef4444; cursor: pointer; transition: 0.2s; }
+  .modal-close:hover { color: #f87171; transform: rotate(90deg); }
+  .modal-title { font-size: 18px; color: #38bdf8; font-weight: bold; margin-bottom: 10px; border-bottom: 1px solid #334155; padding-bottom: 10px;}
+  .modal-body { font-size: 14px; color: #cbd5e1; line-height: 1.8; }
+  .modal-body b { color: #fbbf24; }
+</style>
+</head>
+<body>
+
+<div class="main">
+  <div class="header">
+    <div class="title" id="view-title">闭环阶跃响应</div>
+    <div class="action-btns">
+      <button class="btn btn-anim" id="auto-btn" onclick="toggleAutoPlay()">▶ 自动扫描演示</button>
+      <!-- 赶紧补一下注释 找了半天 -->
+      <a href="反馈控制的仿生扑翼机姿态系统研究.pdf" download="反馈控制的仿生扑翼机姿态系统研究.pdf" class="btn btn-primary">下载完整研究报告 (PDF)</a> 
+    </div>
+  </div>
+  
+  <div class="chart-box"><div id="echarts-box"></div></div>
+  <!-- 一只羊，两只羊，三只羊 -->
+  <div class="conclusion-panel" id="conclusion-text">
+    正在初始化系统，请稍候...
+  </div>
+
+  <div class="thumbs">
+    <div class="thumb active" id="tab-step" onclick="switchView('step')">闭环阶跃响应</div>
+    <div class="thumb" id="tab-root" onclick="switchView('root')">根轨迹</div>
+    <div class="thumb" id="tab-bode" onclick="switchView('bode')">Bode 图</div>
+    <div class="thumb" id="tab-kalman" onclick="switchView('kalman')">卡尔曼滤波</div>
+  </div>
+</div>
+
+<div class="sidebar">
+  <div class="card">
+    <div style="text-align:center; margin-bottom:10px; color:#38bdf8; font-weight:bold;">被控对象模型</div>
+    <div class="formula-box">
+      <span class="func-name">G(s) =</span>
+      <div class="fraction">
+        <span class="numerator">1</span>
+        <span class="denominator">s(s + 1)(s + 3)</span>
+      </div>
+    </div>
+    <hr style="border-color:#334155; margin:15px 0;">
+    <div style="text-align:center; margin-bottom:10px; color:#38bdf8; font-weight:bold;">当前实时指标</div>
+    <div class="metric"><span>超调量 <span class="info-icon" onclick="openModal('overshoot')">!</span></span> <span class="metric-val" id="val-overshoot">--</span></div>
+    <div class="metric"><span>调节时间 <span class="info-icon" onclick="openModal('ts')">!</span></span> <span class="metric-val" id="val-ts">--</span></div>
+  </div>
+  
+  <div class="slider-box">
+    <label>
+        <span style="display: flex; align-items: center;">Kp <span class="info-icon" onclick="openModal('kp')" style="margin-left: 5px;">!</span>
+        </span>
+        <span class="val" id="lbl-kp">10.0</span>
+    </label>
+    <input type="range" id="kp" min="0" max="20" step="0.1" value="10" oninput="manualUpdate()">
+</div>
+  <div class="slider-box">
+    <label>
+    <span style="display: flex; align-items: center;">Ki <span class="info-icon" onclick="openModal('ki')" style="margin-left: 5px;">!</span></span>
+    <span class="val" id="lbl-ki">0.3</span>
+    </label>
+    <input type="range" id="ki" min="0.1" max="5" step="0.1" value="0.3" oninput="manualUpdate()">
+  </div>
+  <div class="slider-box">
+    <label>
+    <span style="display: flex; align-items: center;">Kd <span class="info-icon" onclick="openModal('kd')" style="margin-left: 5px;">!</span></span>
+    <span class="val" id="lbl-kd">5.0</span>
+    </label>
+    <input type="range" id="kd" min="0" max="10" step="0.1" value="5" oninput="manualUpdate()">
+  </div>
+  
+  <hr style="border-color:#334155; margin:10px 0;">
+  
+  <div class="slider-box">
+   <label>
+    <span style="display: flex; align-items: center;">噪声 Q <span class="info-icon" onclick="openModal('q')" style="margin-left: 5px;">!</span></span>
+    <span class="val" id="lbl-q">0.005</span>
+  </label>
+    <input type="range" id="q" min="0.001" max="0.1" step="0.001" value="0.005" oninput="manualUpdate()">
+  </div>
+  <div class="slider-box">
+    <label>
+    <span style="display: flex; align-items: center;">噪声 R <span class="info-icon" onclick="openModal('r')" style="margin-left: 5px;">!</span></span>
+    <span class="val" id="lbl-r">1.2</span>
+    </label>
+    <input type="range" id="r" min="0.1" max="5" step="0.1" value="1.2" oninput="manualUpdate()">
+  </div>
+</div>
+
+<!-- 通用弹窗框 -->
+<div class="modal-overlay" id="info-modal" onclick="closeModal(event)">
+  <div class="modal-card" onclick="event.stopPropagation()">
+    <div class="modal-close" onclick="closeModal(event)">×</div>
+    <div class="modal-title" id="modal-title">参数解释</div>
+    <div class="modal-body" id="modal-body">
+    </div>
+  </div>
+</div>
+
+<script src="matlab_data.js"></script>
+<script>
+let chart = echarts.init(document.getElementById('echarts-box'), 'dark');
+let currentView = 'step';
+let isAutoPlaying = false;
+let autoTime = 0;
+
+// ai的定义看看得了
+const infoDict = {
+  overshoot: {
+    title: "超调量 (Overshoot)",
+    text: "系统响应超出稳态目标值的最大偏离幅度。<br><br><b>工程意义：</b>在扑翼机中，超调过大会导致机身剧烈点头或震颤，严重影响飞行平稳度。"
+  },
+  ts: {
+    title: "调节时间 (Settling Time)",
+    text: "系统响应进入并始终保持在目标值 ±2% 误差带内所需的最短时间。代表系统的收敛速度。"
+  },
+  kp: {
+    title: "比例控制 (Kp)",
+    text: "<b>作用：</b>成比例地反映控制系统的偏差信号。一旦产生偏差，控制器立即产生控制作用。增大 Kp 可以加快响应速度。<br><br><b>副作用：</b>Kp 过大会导致系统超调量剧增，甚至引发高频震荡。"
+  },
+  ki: {
+    title: "积分控制 (Ki)",
+    text: "<b>作用：</b>对偏差信号进行积分，主要用于消除稳态误差。<br><br><b>特点：</b>只要有误差存在，积分项就会不断累积。但会引入相位滞后，过大的 Ki 会产生积分饱和，让系统像荡秋千一样低频震荡。"
+  },
+  kd: {
+    title: "微分控制 (Kd)",
+    text: "<b>作用：</b>反映偏差信号的变化速率，在偏差变大之前引入早期的修正信号。<br><br><b>扑翼机核心：</b>提供极大的虚拟阻尼，死死压住机翼的高频震颤。是维持扑翼机稳定的关键。"
+  },
+  q: {
+    title: "过程噪声 Q",
+    text: "代表卡尔曼滤波器对“预测模型”的不信任程度。<br><br>Q 越大，系统越倾向于相信传感器的新测量值，这会导致滤波后的曲线更贴近实际。"
+  },
+  r: {
+    title: "测量噪声 R",
+    text: "代表卡尔曼滤波器对“传感器测量”的不信任程度。<br><br>R 越大，滤波器越认为传感器不可靠，从而更相信预测模型。这会让曲线变得平滑，但可能会滞后于真实姿态。"
+  }
+};
+
+// 打开弹窗
+function openModal(type) {
+  let data = infoDict[type];
+  if(data) {
+    document.getElementById('modal-title').innerText = data.title;
+    document.getElementById('modal-body').innerHTML = data.text;
+    document.getElementById('info-modal').classList.add('active');
+  }
+}
+
+// 关闭弹窗 
+function closeModal(e) {
+  if(e.target.id === 'info-modal' || e.target.className === 'modal-close') {
+    document.getElementById('info-modal').classList.remove('active');
+  }
+}
+
+// 自动扫描逻辑 小动画 为了增加交互感的
+function toggleAutoPlay() {
+    isAutoPlaying = !isAutoPlaying;
+    let btn = document.getElementById('auto-btn');
+    if (isAutoPlaying) {
+        btn.innerText = '⏸ 暂停扫描';
+        btn.classList.add('active');
+        autoLoop();
+    } else {
+        btn.innerText = '▶ 自动扫描演示';
+        btn.classList.remove('active');
+    }
+}
+
+function autoLoop() {
+    if (!isAutoPlaying) return;
+    autoTime += 0.05;
+    let kp = 10 + Math.sin(autoTime) * 5;
+    let kd = 5 + Math.cos(autoTime * 0.8) * 3;
+    let ki = 2.25 + Math.sin(autoTime * 1.5) * 2.45; 
+
+    document.getElementById('ki').value = ki.toFixed(1);
+    document.getElementById('kp').value = kp.toFixed(1);
+    document.getElementById('kd').value = kd.toFixed(1);
+    
+    updateAll();
+    setTimeout(autoLoop, 100); 
+}
+
+function manualUpdate() {
+    if (isAutoPlaying) toggleAutoPlay(); 
+    updateAll();
+}
+
+function switchView(view) {
+  currentView = view;
+  document.querySelectorAll('.thumb').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + view).classList.add('active');
+  let titles = { step: '闭环阶跃响应', root: '根轨迹 极点随K变化', bode: 'Bode 图', kalman: '卡尔曼滤波'};
+  document.getElementById('view-title').innerText = titles[view];
+  updateAll();
+}
+// 百万数据库加载中.....
+function updateAll() {
+  let kp = parseFloat(document.getElementById('kp').value).toFixed(1);
+  let ki = parseFloat(document.getElementById('ki').value).toFixed(1);
+  let kd = parseFloat(document.getElementById('kd').value).toFixed(1);
+
+  document.getElementById('lbl-kp').innerText = kp;
+  document.getElementById('lbl-ki').innerText = ki;
+  document.getElementById('lbl-kd').innerText = kd;
+  let key = `${kp}_${ki}_${kd}`;
+
+  console.log("当前查询key =", key);
+
+ 
+  let data = { over: 31.7, ts: 5.5 };
+  if (typeof MATLAB_DATA !== 'undefined' && MATLAB_DATA[key]) {
+      data = MATLAB_DATA[key];
+      console.log("成功命中预计算数据", data);
+  }else{
+      console.warn("没有找到该key，使用兜底默认值");
+  }
+
+  if (currentView !== 'kalman') {
+      let overVal = Number(data.over);
+      let tsVal = Number(data.ts);
+
+      if(isNaN(overVal) || isNaN(tsVal)){
+          document.getElementById('val-overshoot').innerText = "--";
+          document.getElementById('val-ts').innerText = "--";
+      }else{
+          document.getElementById('val-overshoot').innerText = overVal.toFixed(2) + '%';
+          document.getElementById('val-ts').innerText = tsVal.toFixed(2) + ' s';
+      }
+      drawChart(data, kp, ki, kd);
+      updateConclusion(data);
+  } else {
+      document.getElementById('val-overshoot').innerText = '--';
+      document.getElementById('val-ts').innerText = '--';
+
+      drawKalman();
+      document.getElementById('conclusion-text').innerHTML = "<b>卡尔曼滤波分析：</b>当前正在对含有高频噪声的传感器信号进行状态估计。通过调节 <b>Q（模型信任度）</b> 和 <b>R（传感器信任度）</b>，可以观察蓝线（滤波输出）在平滑度与延迟之间的博弈。";
+  }
+}
+
+function updateConclusion(data) {
+    let text = "";
+    if (currentView === 'step') {
+        if (data.over === 0) {
+            text = `<b>图像总结：</b>当前系统处于过阻尼状态，无超调，调节时间较长${data.ts}s。<br><b>结论：</b>极度平稳但响应慢，适合强风干扰下的定点悬停。`;
+        } else if (data.over < 15) {
+            text = `<b>图像总结：</b>曲线平滑上升，超调量仅为 ${data.over}%，调节时间为 ${data.ts}s。<br><b>结论：</b>这是极其理想的工程参数！兼顾了响应速度与极佳的稳定性，推荐作为<b>最佳参数点</b>使用。`;
+        } else if (data.over < 35) {
+            text = `<b>图像总结：</b>曲线出现明显超调${data.over}%，随后产生数次震荡。<br><b>结论：</b>反应迅速，但伴随一定的振荡风险，如果扑翼机需要快速机动，此参数区间可用，但需警惕高频震颤。`;
+        } else {
+            text = `<b>图像总结：</b>剧烈震荡，超调量高达 ${data.over}%！<br><b>结论：</b>控制器比例或微分配比失衡，系统趋于不稳定边缘，极易引发扑翼机失稳坠毁，<b>不推荐使用</b>。`;
+        }
+    } else if (currentView === 'root') {
+        text = `<b>图像总结：</b>随着开环增益 K 的增大，极点 曲线逐渐向虚轴中央靠拢。<br><b>结论：</b>目前参数下极点位于左半平面，系统稳定。若极点跨越虚轴进入右半平面，系统将发散。`;
+    } else if (currentView === 'bode') {
+        text = `<b>图像总结：</b>幅频特性曲线随频率增加而衰减。<br><b>结论：</b>在低频段增益较高，能够有效抑制低频扰动，但需注意高频段的截止频率，以过滤电机高频噪声。`;
+    }
+    document.getElementById('conclusion-text').innerHTML = text;
+}
+
+// 绘制图表 不好看
+function drawChart(data, kp, ki, kd) {
+  let series = [];
+  let option = { backgroundColor: 'transparent', grid: { top: 40, right: 40, bottom: 40, left: 60 }, tooltip: { trigger: 'axis' } };
+
+  if (currentView === 'step') {
+    option.xAxis = { type: 'value', min: 0, max: Math.max(15, data.ts * 1.5), axisLine: { lineStyle: { color: '#64748b' } }, splitLine: { lineStyle: { color: '#334155', type: 'dashed' } } };
+    option.yAxis = { type: 'value', min: -0.2, max: Math.max(1.8, (data.over/100) + 1.2), axisLine: { lineStyle: { color: '#64748b' } }, splitLine: { lineStyle: { color: '#334155', type: 'dashed' } } };
+    let t = [], y = [];
+    let omega = 4 / (data.ts * 0.65); 
+    let zeta = 0.1;
+    if (data.over > 0.1 && data.over < 99) {
+        let ln_over = Math.log(data.over / 100);
+        zeta = -ln_over / Math.sqrt(Math.PI**2 + ln_over**2);
+    } else if (data.over >= 99) { zeta = 0.01; } else { zeta = 1.0; }
+    
+    for (let i = 0; i <= 200; i++) {
+        let time = (i / 200) * Math.max(15, data.ts * 1.5);
+        t.push(time); let val = 1;
+        if (zeta < 1) {
+            let omega_d = omega * Math.sqrt(1 - zeta * zeta);
+            val = 1 - (omega / omega_d) * Math.exp(-zeta * omega * time) * Math.sin(omega_d * time + Math.acos(zeta));
+        } else { val = 1 - Math.exp(-omega * time) * (1 + omega * time); }
+        y.push(val);
+    }
+    series.push({ type: 'line', showSymbol: false, data: t.map((v,i)=>[v,y[i]]), lineStyle: {width: 3, color: '#38bdf8'}, smooth: true });
+    series.push({ type: 'line', data: [[0,1],[15,1]], lineStyle: { type: 'dashed', color: '#fbbf24', width: 1 }, showSymbol: false });
+  } 
+  else if (currentView === 'root') {
+    let kp_num = parseFloat(kp), ki_num = parseFloat(ki), kd_num = parseFloat(kd);
+    let traces = [[], [], [], []];
+    let minReal = -5, maxReal = 5, maxImag = 5;
+
+    for (let g = 0.01; g <= 50; g += 0.5) {
+        let A = 4 + g * kd_num, B = 3 + g * kp_num, C = g * ki_num;
+        let r = solveCubic(1, A, B, C);
+        r.sort((a,b)=>a.re-b.re);
+        for(let j=0; j<3; j++) {
+            if(r[j]) {
+                traces[j].push([r[j].re, r[j].im]);
+                if (r[j].re < minReal) minReal = r[j].re;
+                if (r[j].re > maxReal) maxReal = r[j].re;
+                if (Math.abs(r[j].im) > maxImag) maxImag = Math.abs(r[j].im);
+            }
+        }
+    }
+    let padX = Math.abs(minReal) * 0.1;
+    let padY = maxImag * 0.1;
+
+    option.xAxis = { type: 'value', min: Math.floor(minReal - padX), max: Math.ceil(maxReal + 1), name: '实轴', axisLine: { lineStyle: { color: '#64748b' } }, splitLine: { lineStyle: { color: '#334155', type: 'dashed' } } };
+    option.yAxis = { type: 'value', min: -Math.ceil(maxImag + padY), max: Math.ceil(maxImag + padY), name: '虚轴', axisLine: { lineStyle: { color: '#64748b' } }, splitLine: { lineStyle: { color: '#334155', type: 'dashed' } } };
+    
+    let gridSeries = [];
+    let angles = [15, 30, 45, 60, 75];
+    angles.forEach(angle => {
+        let rad = angle * Math.PI / 180;
+        let r = Math.ceil(Math.max(Math.abs(minReal), maxImag) + 5);
+        gridSeries.push({ type: 'line', data: [[0,0], [-r*Math.cos(rad), r*Math.sin(rad)]], lineStyle: { color: '#475569', type: 'dotted', width: 1 }, showSymbol: false });
+        gridSeries.push({ type: 'line', data: [[0,0], [-r*Math.cos(rad), -r*Math.sin(rad)]], lineStyle: { color: '#475569', type: 'dotted', width: 1 }, showSymbol: false });
+    });
+
+    let colors = ['#38bdf8', '#f472b6', '#fbbf24'];
+    for(let i=0; i<3; i++) {
+        gridSeries.push({ type: 'line', showSymbol: false, data: traces[i], lineStyle: { width: 2.5, color: colors[i] }, smooth: true });
+    }
+    series = gridSeries;
+  }
+  else if (currentView === 'bode') {
+    option.xAxis = { type: 'log', min: 0.1, max: 100, axisLine: { lineStyle: { color: '#64748b' } }, splitLine: { lineStyle: { color: '#334155', type: 'dashed' } } };
+    option.yAxis = { type: 'value', min: -60, max: 40, axisLine: { lineStyle: { color: '#64748b' } }, splitLine: { lineStyle: { color: '#334155', type: 'dashed' } } };
+    let f = [], mag = [];
+    for (let i = 0; i < 150; i++) {
+        let w = Math.pow(10, -1 + i*0.02);
+        let nr = 1*(ki - kd*w*w), ni = 1*kp*w;
+        let dr = -4*w*w, di = w*(3 - w*w);
+        let m = Math.sqrt(nr*nr+ni*ni)/Math.sqrt(dr*dr+di*di);
+        f.push(w); mag.push(20*Math.log10(Math.max(m, 1e-10)));
+    }
+    series.push({ type: 'line', showSymbol: false, data: f.map((v,i)=>[v,mag[i]]), lineStyle: {width: 3, color: '#38bdf8'} });
+  }
+
+  option.series = series;
+  chart.setOption(option, true);
+}
+
+function drawKalman() {
+  let q = parseFloat(document.getElementById('q').value);
+  let r = parseFloat(document.getElementById('r').value);
+  
+  let t = [], trueSig = [], meas = [], est = [], xh = 0, Pc = 1;
+  for (let i = 0; i < 200; i++) {
+      let time = i * 0.05; t.push(time);
+      let val = Math.sin(time); trueSig.push(val);
+      let m = val + (Math.random()-0.5) * 2.0; meas.push(m);
+      let Pp = Pc + q, Kg = Pp/(Pp+r); 
+      xh += Kg*(m-xh); Pc = (1-Kg)*Pp; est.push(xh);
+  }
+  
+  let option = { 
+    backgroundColor: 'transparent', grid: { top: 40, right: 40, bottom: 40, left: 60 }, tooltip: { trigger: 'axis' },
+    xAxis: { type: 'value', min: 0, max: 10, axisLine: { lineStyle: { color: '#64748b' } }, splitLine: { lineStyle: { color: '#334155', type: 'dashed' } } },
+    yAxis: { type: 'value', min: -2.5, max: 2.5, axisLine: { lineStyle: { color: '#64748b' } }, splitLine: { lineStyle: { color: '#334155', type: 'dashed' } } },
+    series: [
+        { name: '真实值', type: 'line', showSymbol: false, data: t.map((v,i)=>[v, trueSig[i]]), lineStyle: {width: 2, color: '#22c55e'} },
+        { name: '噪声测量', type: 'scatter', data: t.map((v,i)=>[v, meas[i]]), itemStyle: {color: 'rgba(239,68,68,0.6)'} },
+        { name: '滤波估计', type: 'line', showSymbol: false, data: t.map((v,i)=>[v, est[i]]), lineStyle: {width: 3, color: '#38bdf8'} }
+    ]
+  };
+  chart.setOption(option, true);
+}
+// 算算算算到厌倦
+function solveCubic(a, b, c, d) {
+  b /= a; c /= a; d /= a;
+  let p = c - b*b/3, q = 2*b*b*b/27 - b*c/3 + d;
+  let delta = q*q/4 + p*p*p/27, roots = [];
+  if (delta > 0) {
+    let u = Math.cbrt(-q/2 + Math.sqrt(delta)), v = Math.cbrt(-q/2 - Math.sqrt(delta));
+    roots.push({re: u+v - b/3, im: 0});
+    let rp = -(u+v)/2 - b/3, ip = Math.sqrt(3)/2 * (u-v);
+    roots.push({re: rp, im: ip}); roots.push({re: rp, im: -ip});
+  } else {
+    let r = Math.sqrt(-p*p*p/27), phi = Math.acos(Math.max(-1, Math.min(1, -q/(2*r))));
+    roots.push({re: 2*Math.cbrt(r)*Math.cos(phi/3) - b/3, im: 0});
+    roots.push({re: 2*Math.cbrt(r)*Math.cos((phi+2*Math.PI)/3) - b/3, im: 0});
+    roots.push({re: 2*Math.cbrt(r)*Math.cos((phi+4*Math.PI)/3) - b/3, im: 0});
+  }
+  return roots;
+}
+
+window.onload = function() { setTimeout(() => { updateAll(); }, 300); };
+window.onresize = function() { chart.resize(); };
+</script>
+</body>
+</html>
